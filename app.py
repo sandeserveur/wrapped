@@ -1,5 +1,7 @@
 import json
 import os
+import re
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -21,6 +23,8 @@ DEFAULT_DURATION = 200
 DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 cache = {}
+cache_lock = threading.Lock()
+IMG_PATH = re.compile(r"/library/metadata/\d+/(thumb|art)(/\d+)?")
 
 
 def plex(path, **params):
@@ -65,12 +69,12 @@ def tautulli(year):
     try:
         with urllib.request.urlopen(TAUTULLI + "/api/v2?" + urllib.parse.urlencode(params), timeout=60) as r:
             data = json.load(r)["response"]["data"]["data"]
+        rows = [x for x in data if datetime.fromtimestamp(x["started"], TZ).year == year]
     except Exception:
         return None
-    rows = [x for x in data if datetime.fromtimestamp(x["started"], TZ).year == year]
     if not rows:
         return None
-    seconds = sum(x.get("play_duration") or x.get("duration") or 0 for x in rows)
+    seconds = sum(played_seconds(x) for x in rows)
     skipped = sum(1 for x in rows if (x.get("percent_complete") or 0) < 50)
     players = Counter(x.get("player") or "?" for x in rows)
     return {
@@ -80,6 +84,27 @@ def tautulli(year):
         "skipped_pct": round(100 * skipped / len(rows)),
         "player": players.most_common(1)[0][0],
     }
+
+
+def played_seconds(x):
+    v = x.get("play_duration")
+    if v is None:
+        v = x.get("duration")
+    return v or 0
+
+
+def valid_img_path(p):
+    return bool(IMG_PATH.fullmatch(p)) and not any(c in p for c in ("..", "?", "&", "#"))
+
+
+def parse_year(q):
+    raw = q.get("year", [None])[0]
+    if raw is None:
+        return datetime.now(TZ).year
+    if not re.fullmatch(r"\d{4}", raw):
+        return None
+    year = int(raw)
+    return year if 1970 <= year <= 9999 else None
 
 
 def time_of_day(h):
@@ -179,11 +204,13 @@ def compute(year):
 
 
 def wrapped(year):
-    c = cache.get(year)
+    with cache_lock:
+        c = cache.get(year)
     if c and time.time() - c[0] < 600:
         return c[1]
     r = compute(year)
-    cache[year] = (time.time(), r)
+    with cache_lock:
+        cache[year] = (time.time(), r)
     return r
 
 
@@ -200,11 +227,13 @@ class Handler(BaseHTTPRequestHandler):
         q = urllib.parse.parse_qs(url.query)
         try:
             if url.path == "/api/wrapped":
-                year = int(q.get("year", [datetime.now(TZ).year])[0])
+                year = parse_year(q)
+                if year is None:
+                    return self.send(400, json.dumps({"error": "invalid year"}).encode(), "application/json")
                 self.send(200, json.dumps(wrapped(year), ensure_ascii=False).encode(), "application/json; charset=utf-8")
             elif url.path == "/img":
                 p = q.get("p", [""])[0]
-                if not p.startswith("/library/metadata/"):
+                if not valid_img_path(p):
                     return self.send(400, b"", "text/plain")
                 params = urllib.parse.urlencode({"width": 600, "height": 600, "minSize": 1, "upscale": 1, "url": p, "X-Plex-Token": PLEX_TOKEN})
                 with urllib.request.urlopen(f"{PLEX}/photo/:/transcode?{params}", timeout=30) as r:

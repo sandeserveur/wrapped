@@ -46,6 +46,14 @@ Then open `http://<host>:8710`.
 
 Without Docker: `set -a; . ./.env; set +a; python3 app.py` (Python 3.9+).
 
+## Tests
+
+The test suite uses mocks only (no network, no Plex/Radarr needed) and runs with the standard library or pytest:
+
+```sh
+python3 -m unittest discover -s tests
+```
+
 ## License
 
 MIT

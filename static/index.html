@@ -51,7 +51,7 @@ html,body{height:100%;text-shadow:0 1px 12px rgba(0,0,0,.25);background:#0b0b12;
 <main id="scenes"><section class="s c1 seen"><div class="k">Loading…</div></section></main>
 <script>
 const $ = s => document.querySelector(s)
-const esc = v => String(v ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))
 const nb = n => Number(n).toLocaleString("en-US")
 const img = (u, cls) => u ? `<img src="${u}" alt="" loading="lazy"${cls ? ` class="${cls}"` : ""}>` : `<div class="ph"></div>`
 const year = Number(new URLSearchParams(location.search).get("year")) || new Date().getFullYear()
