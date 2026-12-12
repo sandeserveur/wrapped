@@ -1,0 +1,12 @@
+services:
+  wrapped:
+    build: .
+    container_name: wrapped
+    restart: unless-stopped
+    init: true
+    ports:
+      - "8710:8000"
+    env_file: .env
+    environment:
+      TZ: ${TZ:-UTC}
+    mem_limit: 200m

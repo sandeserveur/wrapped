@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b12">
+<title>Plexamp Wrapped</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;text-shadow:0 1px 12px rgba(0,0,0,.25);background:#0b0b12;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+#scenes{scrollbar-width:none;height:100%;overflow-y:scroll;scroll-snap-type:y mandatory}
+.s{height:100dvh;scroll-snap-align:start;display:flex;flex-direction:column;justify-content:center;padding:8vh 7vw;position:relative;overflow:hidden}
+.s>*{opacity:0;transform:translateY(24px);transition:opacity .7s ease,transform .7s ease}
+.s.seen>*{opacity:1;transform:none}
+.s.seen>*:nth-child(2){transition-delay:.15s}.s.seen>*:nth-child(3){transition-delay:.3s}.s.seen>*:nth-child(4){transition-delay:.45s}.s.seen>*:nth-child(5){transition-delay:.6s}
+.k{margin-bottom:1.2vh;font-size:clamp(14px,3.6vw,18px);text-transform:uppercase;letter-spacing:.18em;opacity:.8;font-weight:700}
+.g{font-size:clamp(56px,17vw,140px);font-weight:900;line-height:1;letter-spacing:-.03em}
+.m{font-size:clamp(28px,7.5vw,56px);font-weight:800;line-height:1.15;letter-spacing:-.02em;text-wrap:balance}
+.p{font-size:clamp(17px,4.4vw,22px);line-height:1.4;opacity:.92;margin-top:2vh;max-width:640px}
+.c1{background:radial-gradient(circle at 20% 20%,#ff3d7f 0,transparent 55%),radial-gradient(circle at 80% 80%,#7b2cff 0,transparent 55%),#14051f}
+.c2{background:linear-gradient(160deg,#1ed760,#0a6b3a 70%,#06210f)}
+.c3{background:linear-gradient(160deg,#ff8a00,#e52e71 75%)}
+.c4{background:linear-gradient(160deg,#2b5cff,#0a1a6b 75%)}
+.c5{background:linear-gradient(160deg,#f9d423,#ff4e50 80%)}
+.c6{background:linear-gradient(160deg,#0079c9,#4b00c9 80%)}
+.c7{background:linear-gradient(160deg,#7b2ff7,#b0127a 80%)}
+.c8{background:linear-gradient(160deg,#111,#3a0d2e 80%)}
+.list{margin-top:3vh;display:flex;flex-direction:column;gap:1.6vh}
+.l{display:flex;align-items:center;gap:14px}
+.l .n{font-size:clamp(22px,6vw,34px);font-weight:900;width:1.4em;opacity:.85}
+.l img,.l .ph{width:clamp(48px,13vw,72px);height:clamp(48px,13vw,72px);border-radius:10px;object-fit:cover;background:rgba(255,255,255,.15);flex:none}
+.l.round img,.l.round .ph{border-radius:50%}
+.l>div:last-child{flex:1;min-width:0}
+.l .t{font-size:clamp(17px,4.6vw,24px);font-weight:800;line-height:1.15}
+.l .st{font-size:clamp(13px,3.4vw,16px);opacity:.9}
+.hero{width:min(62vw,320px);aspect-ratio:1;border-radius:50%;object-fit:cover;box-shadow:0 20px 60px rgba(0,0,0,.5);margin:2vh 0}
+.bars{display:flex;align-items:flex-end;gap:4px;height:22vh;margin-top:4vh}
+.bars div{flex:1;background:rgba(255,255,255,.9);border-radius:4px 4px 0 0;min-height:3px;transform-origin:bottom;transform:scaleY(0);transition:transform 1s cubic-bezier(.2,.8,.2,1)}
+.s.seen .bars div{transform:scaleY(1)}
+.axis{display:flex;gap:4px;margin-top:6px;font-size:12px;opacity:.85}.axis span{flex:1;text-align:left;white-space:nowrap;width:0}
+.sel{position:fixed;top:14px;right:14px;z-index:5;background:rgba(0,0,0,.35);color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:20px;padding:6px 12px;font-size:14px;backdrop-filter:blur(8px)}
+.arrow{position:absolute;bottom:4vh;left:50%;transform:translateX(-50%);font-size:26px;opacity:.7;animation:b 1.6s infinite}
+@keyframes b{50%{transform:translate(-50%,8px)}}
+.note{font-size:14px;opacity:.85;margin-top:3vh}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:3vh 6vw;margin-top:3vh}
+.grid .v{font-size:clamp(30px,8vw,52px);font-weight:900}.grid .e{font-size:14px;opacity:.85}
+</style>
+</head>
+<body>
+<select class="sel" id="year" aria-label="Year"></select>
+<main id="scenes"><section class="s c1 seen"><div class="k">Loading…</div></section></main>
+<script>
+const $ = s => document.querySelector(s)
+const esc = v => String(v ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))
+const nb = n => Number(n).toLocaleString("en-US")
+const img = (u, cls) => u ? `<img src="${u}" alt="" loading="lazy"${cls ? ` class="${cls}"` : ""}>` : `<div class="ph"></div>`
+const year = Number(new URLSearchParams(location.search).get("year")) || new Date().getFullYear()
+
+function counters(el) {
+  el.querySelectorAll("[data-n]").forEach(e => {
+    const end = Number(e.dataset.n), t0 = performance.now()
+    const step = t => { const p = Math.min(1, (t - t0) / 1400); e.textContent = nb(Math.round(end * (1 - Math.pow(1 - p, 3)))); if (p < 1) requestAnimationFrame(step) }
+    requestAnimationFrame(step)
+  })
+}
+
+function render(d) {
+  const sel = $("#year")
+  sel.innerHTML = (d.years.includes(year) ? d.years : [year, ...d.years]).map(a => `<option ${a === year ? "selected" : ""}>${a}</option>`).join("")
+  sel.onchange = () => location.search = "?year=" + sel.value
+  if (d.empty) { $("#scenes").innerHTML = `<section class="s c8 seen"><div class="m">No plays in ${d.year}.</div></section>`; return }
+  const a1 = d.top_artists[0], t1 = d.top_tracks[0], ta = d.tautulli
+  const maxM = Math.max(...d.per_month, 1), maxH = Math.max(...d.per_hour, 1)
+  const scenes = [
+    `<section class="s c1"><div class="k">Plexamp</div><div class="g">Wrapped<br>${d.year}</div><div class="p">Your year in music, since your first recorded play on ${d.start}.</div><div class="arrow">⌄</div></section>`,
+    `<section class="s c2"><div class="k">This year you listened to</div><div class="g"><span data-n="${d.minutes}">0</span></div><div class="m">minutes</div><div class="p">That's about ${nb(Math.round(d.minutes / 60))} hours, across <b>${nb(d.plays)}</b> plays.</div><div class="note">Estimated from track lengths.</div></section>`,
+    `<section class="s c3"><div class="k">It all started on ${d.first.date}</div><div class="m">with “${esc(d.first.track)}”</div><div class="p">by ${esc(d.first.artist)}. Since then, ${nb(d.distinct_tracks)} different tracks and ${nb(d.distinct_artists)} artists.</div></section>`,
+    `<section class="s c4"><div class="k">Your top artist</div>${img(a1.image, "hero")}<div class="m">${esc(a1.name)}</div><div class="p">${nb(a1.plays)} plays, about ${nb(a1.minutes)} minutes together.</div></section>`,
+    `<section class="s c6"><div class="k">Your top artists</div><div class="list">${d.top_artists.map((a, i) => `<div class="l round"><div class="n">${i + 1}</div>${img(a.image)}<div><div class="t">${esc(a.name)}</div><div class="st">${nb(a.plays)} plays</div></div></div>`).join("")}</div></section>`,
+    `<section class="s c5"><div class="k">Your song of the year</div>${img(t1.image, "hero")}<div class="m">“${esc(t1.track)}”</div><div class="p">${esc(t1.artist)} — ${nb(t1.plays)} plays.</div></section>`,
+    `<section class="s c7"><div class="k">Your top tracks</div><div class="list">${d.top_tracks.map((t, i) => `<div class="l"><div class="n">${i + 1}</div>${img(t.image)}<div><div class="t">${esc(t.track)}</div><div class="st">${esc(t.artist)} · ${nb(t.plays)}×</div></div></div>`).join("")}</div></section>`,
+    `<section class="s c3"><div class="k">Your top albums</div><div class="list">${d.top_albums.map((t, i) => `<div class="l"><div class="n">${i + 1}</div>${img(t.image)}<div><div class="t">${esc(t.album)}</div><div class="st">${esc(t.artist)} · ${nb(t.plays)}×</div></div></div>`).join("")}</div></section>`,
+    `<section class="s c8"><div class="k">On repeat</div><div class="m">On ${d.loop.date}, you played “${esc(d.loop.track)}” <span style="color:#ff3d7f">${d.loop.times} times</span>.</div><div class="p">${esc(d.loop.artist)}. No judgment.</div></section>`,
+    `<section class="s c2"><div class="k">Your most musical month</div><div class="m">${d.top_month}</div><div class="bars">${d.per_month.map(v => `<div style="height:${100 * v / maxM}%"></div>`).join("")}</div><div class="axis">${"JFMAMJJASOND".split("").map(l => `<span>${l}</span>`).join("")}</div></section>`,
+    `<section class="s c4"><div class="k">Your moment</div><div class="m">You mostly listen ${d.time_of_day}, around ${d.hour}:00</div><div class="bars">${d.per_hour.map((v, h) => `<div style="height:${100 * v / maxH}%${h === d.hour ? ";background:#ffd84d" : ""}"></div>`).join("")}</div><div class="axis">${d.per_hour.map((_, h) => `<span>${h % 6 ? "" : h + "h"}</span>`).join("")}</div><div class="p">And your favorite day: ${d.weekday}.</div></section>`,
+    `<section class="s c6"><div class="k">Records</div><div class="grid"><div><div class="v"><span data-n="${d.record.plays}">0</span></div><div class="e">plays on ${d.record.date}, your record day</div></div><div><div class="v"><span data-n="${d.streak.days}">0</span> d</div><div class="e">in a row with music (until ${d.streak.end})</div></div><div><div class="v"><span data-n="${d.distinct_artists}">0</span></div><div class="e">different artists</div></div><div><div class="v"><span data-n="${d.distinct_tracks}">0</span></div><div class="e">different tracks</div></div></div></section>`,
+  ]
+  if (ta) scenes.push(`<section class="s c7"><div class="k">The details since ${ta.since}</div><div class="grid"><div><div class="v"><span data-n="${ta.minutes}">0</span></div><div class="e">minutes actually listened</div></div><div><div class="v">${ta.skipped_pct} %</div><div class="e">of tracks skipped before halfway</div></div></div><div class="p">Main player: ${esc(ta.player)}.</div><div class="note">Tautulli data: more accurate, but only since it was installed.</div></section>`)
+  scenes.push(`<section class="s c1"><div class="k">That was your year</div><div class="g">${d.year}</div><div class="p">${nb(d.minutes)} minutes, ${esc(a1.name)} on top, “${esc(t1.track)}” on repeat. See you next year.</div></section>`)
+  $("#scenes").innerHTML = scenes.join("")
+  const obs = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting && !e.target.classList.contains("seen")) { e.target.classList.add("seen"); counters(e.target) } }), { threshold: .5 })
+  document.querySelectorAll(".s").forEach(s => obs.observe(s))
+}
+
+fetch("/api/wrapped?year=" + year).then(r => r.json()).then(d => d.error ? Promise.reject(d.error) : render(d)).catch(e => $("#scenes").innerHTML = `<section class="s c8 seen"><div class="m">Error: ${esc(e)}</div></section>`)
+</script>
+</body>
+</html>
