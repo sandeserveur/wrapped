@@ -4,6 +4,10 @@ services:
     container_name: wrapped
     restart: unless-stopped
     init: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     ports:
       - "8710:8000"
     env_file: .env
