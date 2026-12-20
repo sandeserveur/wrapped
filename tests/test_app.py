@@ -137,6 +137,37 @@ class CacheTest(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(sorted(app.cache), [2000, 2001, 2002, 2003, 2004])
 
+    def test_cold_cache_computes_once(self):
+        started = threading.Event()
+        release = threading.Event()
+
+        def slow(y):
+            started.set()
+            release.wait(5)
+            return {"year": y}
+
+        with mock.patch.object(app, "compute", side_effect=slow) as compute:
+            threads = [threading.Thread(target=app.wrapped, args=(2026,)) for _ in range(5)]
+            for th in threads:
+                th.start()
+            started.wait(5)
+            release.set()
+            for th in threads:
+                th.join()
+        self.assertEqual(compute.call_count, 1)
+
+    def test_stale_data_served_when_upstream_fails(self):
+        app.cache[2026] = (0, {"year": 2026, "stale": True})
+        with mock.patch.object(app, "compute", side_effect=urllib.error.URLError("down")), \
+                mock.patch.object(app, "log"):
+            self.assertEqual(app.wrapped(2026), {"year": 2026, "stale": True})
+
+    def test_failure_without_cache_raises(self):
+        with mock.patch.object(app, "compute", side_effect=urllib.error.URLError("down")):
+            with self.assertRaises(urllib.error.URLError):
+                app.wrapped(2026)
+        self.assertNotIn(2026, app.cache)
+
 
 class ComputeTest(unittest.TestCase):
     def test_compute_with_mocked_plex(self):
@@ -144,6 +175,8 @@ class ComputeTest(unittest.TestCase):
             {"type": "track", "accountID": 1, "viewedAt": ts(2026, 3, 1, 9), "title": "Song", "grandparentTitle": "Artist", "parentTitle": "Album", "ratingKey": "1", "grandparentThumb": "/library/metadata/5/thumb/1"},
             {"type": "track", "accountID": 1, "viewedAt": ts(2026, 3, 2, 9), "title": "Song", "grandparentTitle": "Artist", "parentTitle": "Album", "ratingKey": "1"},
             {"type": "track", "accountID": 2, "viewedAt": ts(2026, 3, 2, 9), "title": "Other", "grandparentTitle": "X"},
+            {"type": "track", "accountID": None, "viewedAt": ts(2026, 3, 2, 9), "title": "Other", "grandparentTitle": "X"},
+            {"type": "track", "viewedAt": ts(2026, 3, 2, 9), "title": "Other", "grandparentTitle": "X"},
         ]
         with mock.patch.object(app, "plex_history", return_value=hist), \
                 mock.patch.object(app, "library_durations", return_value=({"1": 180.0}, {})), \
@@ -203,6 +236,12 @@ class HttpTest(unittest.TestCase):
             code, body = self.get("/img?p=" + urllib.parse.quote("/library/metadata/1/thumb/2"))
         self.assertEqual((code, body), (200, b"jpeg"))
         self.assertIn("/photo/:/transcode?", upstream.call_args[0][0])
+
+    def test_img_upstream_error_is_502(self):
+        with mock.patch.object(app.urllib.request, "urlopen", side_effect=urllib.error.URLError("down")), \
+                mock.patch.object(app, "log"):
+            code, _ = self.get("/img?p=" + urllib.parse.quote("/library/metadata/1/thumb/2"))
+        self.assertEqual(code, 502)
 
     def test_unknown_path_is_404(self):
         self.assertEqual(self.get("/nope")[0], 404)

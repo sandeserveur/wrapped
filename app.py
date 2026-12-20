@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import sys
 import threading
 import time
 import urllib.parse
@@ -24,6 +25,8 @@ DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sun
 MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 cache = {}
 cache_lock = threading.Lock()
+compute_lock = threading.Lock()
+CACHE_TTL = 600
 IMG_PATH = re.compile(r"/library/metadata/\d+/(thumb|art)(/\d+)?")
 
 
@@ -122,7 +125,7 @@ def day_label(d):
 
 
 def compute(year):
-    hist = [x for x in plex_history() if x.get("type") == "track" and int(x.get("accountID", -1)) == PLEX_ACCOUNT]
+    hist = [x for x in plex_history() if x.get("type") == "track" and str(x.get("accountID")) == str(PLEX_ACCOUNT)]
     plays = [x for x in hist if datetime.fromtimestamp(x["viewedAt"], TZ).year == year]
     years = sorted({datetime.fromtimestamp(x["viewedAt"], TZ).year for x in hist}, reverse=True)
     if not plays:
@@ -203,15 +206,34 @@ def compute(year):
     }
 
 
-def wrapped(year):
+def cached(year):
     with cache_lock:
         c = cache.get(year)
-    if c and time.time() - c[0] < 600:
+    return c, bool(c) and time.time() - c[0] < CACHE_TTL
+
+
+def wrapped(year):
+    c, fresh = cached(year)
+    if fresh:
         return c[1]
-    r = compute(year)
-    with cache_lock:
-        cache[year] = (time.time(), r)
-    return r
+    with compute_lock:
+        c, fresh = cached(year)
+        if fresh:
+            return c[1]
+        try:
+            r = compute(year)
+        except Exception as e:
+            if not c:
+                raise
+            log(f"compute {year} failed, serving stale data: {type(e).__name__}")
+            return c[1]
+        with cache_lock:
+            cache[year] = (time.time(), r)
+        return r
+
+
+def log(msg):
+    print(f"{datetime.now(TZ):%Y-%m-%d %H:%M:%S} {msg}", file=sys.stderr, flush=True)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -236,8 +258,12 @@ class Handler(BaseHTTPRequestHandler):
                 if not valid_img_path(p):
                     return self.send(400, b"", "text/plain")
                 params = urllib.parse.urlencode({"width": 600, "height": 600, "minSize": 1, "upscale": 1, "url": p, "X-Plex-Token": PLEX_TOKEN})
-                with urllib.request.urlopen(f"{PLEX}/photo/:/transcode?{params}", timeout=30) as r:
-                    body = r.read()
+                try:
+                    with urllib.request.urlopen(f"{PLEX}/photo/:/transcode?{params}", timeout=30) as r:
+                        body = r.read()
+                except OSError as e:
+                    log(f"/img upstream error: {type(e).__name__}")
+                    return self.send(502, b"", "text/plain")
                 self.send_response(200)
                 self.send_header("Content-Type", r.headers.get("Content-Type", "image/jpeg"))
                 self.send_header("Cache-Control", "max-age=86400")
@@ -250,6 +276,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self.send(404, b"", "text/plain")
         except Exception as e:
+            log(f"{url.path} failed: {type(e).__name__}")
             self.send(500, json.dumps({"error": type(e).__name__}).encode(), "application/json")
 
     def log_message(self, *args):
