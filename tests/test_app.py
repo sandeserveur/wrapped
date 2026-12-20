@@ -179,7 +179,7 @@ class ComputeTest(unittest.TestCase):
             {"type": "track", "viewedAt": ts(2026, 3, 2, 9), "title": "Other", "grandparentTitle": "X"},
         ]
         with mock.patch.object(app, "plex_history", return_value=hist), \
-                mock.patch.object(app, "library_durations", return_value=({"1": 180.0}, {})), \
+                mock.patch.object(app, "library_index", return_value=({"1": 180.0}, {}, {})), \
                 mock.patch.object(app, "tautulli", return_value=None):
             r = app.compute(2026)
         self.assertEqual(r["plays"], 2)
@@ -187,6 +187,42 @@ class ComputeTest(unittest.TestCase):
         self.assertEqual(r["streak"]["days"], 2)
         self.assertEqual(r["top_artists"][0]["name"], "Artist")
         self.assertTrue(app.valid_img_path(urllib.parse.unquote(r["top_artists"][0]["image"][len("/img?p="):])))
+
+    def test_various_artists_resolved_by_title_or_excluded_from_top(self):
+        va = {"type": "track", "accountID": 1, "grandparentTitle": "Various Artists", "parentTitle": "Hits", "grandparentThumb": "/library/metadata/9/thumb/1"}
+        hist = [
+            dict(va, viewedAt=ts(2026, 1, 1, 9), title="Bored"),
+            dict(va, viewedAt=ts(2026, 1, 2, 9), title="September"),
+            dict(va, viewedAt=ts(2026, 1, 3, 9), title="Fresh"),
+            {"type": "track", "accountID": 1, "viewedAt": ts(2026, 1, 4, 9), "title": "Song", "grandparentTitle": "Artist", "parentTitle": "Album"},
+        ]
+        library = ({}, {}, {"bored": "Billie Eilish"})
+        with mock.patch.object(app, "plex_history", return_value=hist), \
+                mock.patch.object(app, "library_index", return_value=library), \
+                mock.patch.object(app, "tautulli", return_value=None):
+            r = app.compute(2026)
+        self.assertEqual(r["first"]["artist"], "Billie Eilish")
+        self.assertEqual([a["name"] for a in r["top_artists"]], ["Billie Eilish", "Artist"])
+        self.assertIsNone(r["top_artists"][0]["image"])
+        self.assertEqual(r["distinct_artists"], 3)
+
+    def test_library_index_keeps_only_unambiguous_titles(self):
+        tracks = [
+            {"ratingKey": "1", "duration": 1000, "title": "Bored", "grandparentTitle": "Billie Eilish"},
+            {"ratingKey": "2", "duration": 1000, "title": "Heat Waves", "grandparentTitle": "Various Artists", "originalTitle": "Glass Animals"},
+            {"ratingKey": "3", "duration": 1000, "title": "Intro", "grandparentTitle": "A"},
+            {"ratingKey": "4", "duration": 1000, "title": "Intro", "grandparentTitle": "B"},
+            {"ratingKey": "5", "duration": 1000, "title": "Fresh", "grandparentTitle": "Various Artists"},
+        ]
+
+        def fake_plex(path, **params):
+            if path == "/library/sections":
+                return {"Directory": [{"type": "artist", "key": "3"}, {"type": "movie", "key": "1"}]}
+            return {"Metadata": tracks}
+
+        with mock.patch.object(app, "plex", side_effect=fake_plex):
+            _, _, artist_by_title = app.library_index()
+        self.assertEqual(artist_by_title, {"bored": "Billie Eilish", "heat waves": "Glass Animals"})
 
     def test_empty_year(self):
         with mock.patch.object(app, "plex_history", return_value=[]):

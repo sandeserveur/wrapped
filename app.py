@@ -21,6 +21,7 @@ TZ = ZoneInfo(os.environ.get("TZ", "UTC"))
 PORT = int(os.environ.get("PORT", "8000"))
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 DEFAULT_DURATION = 200
+VARIOUS = "various artists"
 DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 cache = {}
@@ -49,8 +50,8 @@ def plex_history():
             return items
 
 
-def library_durations():
-    by_key, by_name = {}, {}
+def library_index():
+    by_key, by_name, title_artists = {}, {}, {}
     for section in plex("/library/sections").get("Directory", []):
         if section.get("type") != "artist":
             continue
@@ -60,7 +61,11 @@ def library_durations():
                 by_key[t["ratingKey"]] = s
                 by_name[(t.get("grandparentTitle", "").lower(), t.get("title", "").lower())] = s
                 by_name.setdefault(("", t.get("title", "").lower()), s)
-    return by_key, by_name
+            artist = t.get("originalTitle") or t.get("grandparentTitle")
+            if t.get("title") and artist and artist.lower() != VARIOUS:
+                title_artists.setdefault(t["title"].lower(), set()).add(artist)
+    artist_by_title = {k: next(iter(v)) for k, v in title_artists.items() if len(v) == 1}
+    return by_key, by_name, artist_by_title
 
 
 def tautulli(year):
@@ -130,10 +135,16 @@ def compute(year):
     years = sorted({datetime.fromtimestamp(x["viewedAt"], TZ).year for x in hist}, reverse=True)
     if not plays:
         return {"year": year, "empty": True, "years": years}
-    by_key, by_name = library_durations()
+    by_key, by_name, artist_by_title = library_index()
 
     def duration(x):
         return by_key.get(x.get("ratingKey")) or by_name.get((x.get("grandparentTitle", "").lower(), x.get("title", "").lower())) or by_name.get(("", x.get("title", "").lower())) or DEFAULT_DURATION
+
+    def artist(x):
+        a = x.get("grandparentTitle") or "Unknown"
+        if a.lower() == VARIOUS:
+            return artist_by_title.get((x.get("title") or "").lower(), a)
+        return a
 
     artists, tracks, albums = Counter(), Counter(), Counter()
     artist_seconds = Counter()
@@ -143,7 +154,7 @@ def compute(year):
     total = 0
     for x in plays:
         t = datetime.fromtimestamp(x["viewedAt"], TZ)
-        a = x.get("grandparentTitle") or "Unknown"
+        a = artist(x)
         tr = (x.get("title") or "?", a)
         al = (x.get("parentTitle") or "?", a)
         s = duration(x)
@@ -157,7 +168,7 @@ def compute(year):
         per_hour[t.hour] += 1
         per_weekday[t.weekday()] += 1
         track_day[(tr, t.date())] += 1
-        if x.get("grandparentThumb"):
+        if x.get("grandparentThumb") and (x.get("grandparentTitle") or "").lower() != VARIOUS:
             thumbs[("artist", a)] = x["grandparentThumb"]
         if x.get("parentThumb") or x.get("thumb"):
             thumbs[("track", tr)] = x.get("parentThumb") or x.get("thumb")
@@ -189,8 +200,8 @@ def compute(year):
         "minutes": round(total / 60),
         "distinct_artists": len(artists),
         "distinct_tracks": len(tracks),
-        "first": {"track": first.get("title"), "artist": first.get("grandparentTitle"), "date": day_label(first_at)},
-        "top_artists": [{"name": a, "plays": n, "minutes": round(artist_seconds[a] / 60), "image": img("artist", a)} for a, n in artists.most_common(5)],
+        "first": {"track": first.get("title"), "artist": artist(first), "date": day_label(first_at)},
+        "top_artists": [{"name": a, "plays": n, "minutes": round(artist_seconds[a] / 60), "image": img("artist", a)} for a, n in [i for i in artists.most_common() if i[0].lower() != VARIOUS][:5]],
         "top_tracks": [{"track": t, "artist": a, "plays": n, "image": img("track", (t, a))} for (t, a), n in tracks.most_common(5)],
         "top_albums": [{"album": t, "artist": a, "plays": n, "image": img("album", (t, a))} for (t, a), n in albums.most_common(5)],
         "per_month": per_month,
